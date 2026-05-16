@@ -7,12 +7,13 @@ use crate::util;
 impl Run for Remove {
     fn run(&self) -> Result<()> {
         let mut db = Database::open()?;
+        let resolve_symlinks = crate::config::resolve_symlinks();
 
         for path in &self.paths {
             if !db.remove(path) {
-                let path_abs = util::resolve_path(path)?;
-                let path_abs = util::path_to_str(&path_abs)?;
-                if path_abs == path || !db.remove(path_abs) {
+                let normalized = util::normalize_path(path, resolve_symlinks)?;
+                let normalized_str = util::path_to_str(&normalized)?;
+                if normalized_str == path || !db.remove(normalized_str) {
                     bail!("path not found in database: {path}")
                 }
             }
