@@ -15,7 +15,7 @@ use std::process::ExitCode;
 use clap::Parser;
 
 use crate::cmd::{Cmd, Run};
-use crate::error::SilentExit;
+use crate::error::{FzfExit, SilentExit};
 
 pub fn main() -> ExitCode {
     // Forcibly disable backtraces.
@@ -24,12 +24,20 @@ pub fn main() -> ExitCode {
 
     match Cmd::parse().run() {
         Ok(()) => ExitCode::SUCCESS,
-        Err(e) => match e.downcast::<SilentExit>() {
-            Ok(SilentExit { code }) => code.into(),
-            Err(e) => {
-                _ = writeln!(io::stderr(), "zoxide: {e:?}");
-                ExitCode::FAILURE
+        Err(e) => {
+            if let Some(SilentExit { code }) = e.downcast_ref::<SilentExit>() {
+                return (*code).into();
             }
-        },
+            if let Some(exit) = e.downcast_ref::<FzfExit>() {
+                if exit.is_silent() {
+                    return exit.exit_code().into();
+                } else {
+                    _ = writeln!(io::stderr(), "zoxide: {exit}");
+                    return ExitCode::FAILURE;
+                }
+            }
+            _ = writeln!(io::stderr(), "zoxide: {e:?}");
+            ExitCode::FAILURE
+        }
     }
 }

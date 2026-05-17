@@ -5,52 +5,73 @@ use anyhow::{Context, Result};
 use crate::cmd::{Query, Run};
 use crate::config;
 use crate::db::{Database, Epoch, Stream, StreamOptions};
-use crate::error::BrokenPipeHandler;
+use crate::error::{BrokenPipeHandler, FzfExit};
 use crate::util::{self, Fzf, FzfChild};
 
 impl Run for Query {
     fn run(&self) -> Result<()> {
-        let (mut db, status) = crate::db::Database::open()?;
-        status.print_warning();
-        self.query(&mut db).and(db.save())
+        let mut db = crate::db::Database::open()?;
+        let now = util::current_time()?;
+        let mut stream = self.get_stream(&mut db, now)?;
+
+        if self.interactive {
+            let exit = self.query_interactive(&mut stream, now)?;
+            if exit.should_save() {
+                db.save()?;
+            }
+            handle_fzf_exit(exit)
+        } else if self.list {
+            self.query_list(&mut stream, now)?;
+            db.save()
+        } else {
+            self.query_first(&mut stream, now)?;
+            db.save()
+        }
+    }
+}
+
+fn handle_fzf_exit(exit: FzfExit) -> Result<()> {
+    match exit {
+        FzfExit::Success(_) => Ok(()),
+        _ => Err(exit.into()),
     }
 }
 
 impl Query {
-    fn query(&self, db: &mut Database) -> Result<()> {
-        let now = util::current_time()?;
-        let mut stream = self.get_stream(db, now)?;
-
-        if self.interactive {
-            self.query_interactive(&mut stream, now)
-        } else if self.list {
-            self.query_list(&mut stream, now)
-        } else {
-            self.query_first(&mut stream, now)
-        }
-    }
-
-    fn query_interactive(&self, stream: &mut Stream, now: Epoch) -> Result<()> {
+    fn query_interactive(&self, stream: &mut Stream, now: Epoch) -> Result<FzfExit> {
         let mut fzf = Self::get_fzf()?;
-        let selection = loop {
+        let mut broken_pipe = false;
+        loop {
             match stream.next() {
                 Some(dir) if Some(dir.path.as_ref()) == self.exclude.as_deref() => continue,
                 Some(dir) => {
-                    if let Some(selection) = fzf.write(dir, now)? {
-                        break selection;
+                    if !fzf.feed(dir, now)? {
+                        broken_pipe = true;
+                        break;
                     }
                 }
-                None => break fzf.wait()?,
+                None => break,
             }
+        }
+        let exit = if broken_pipe {
+            fzf.wait();
+            FzfExit::BrokenPipe
+        } else {
+            fzf.wait()
         };
 
-        if self.score {
-            print!("{selection}");
-        } else {
-            let path = selection.get(7..).context("could not read selection from fzf")?;
-            print!("{path}");
+        if let FzfExit::Success(selection) = &exit {
+            let stdout = io::stdout();
+            let mut handle = stdout.lock();
+            if self.score {
+                write!(handle, "{selection}").pipe_exit("stdout")?;
+            } else {
+                let path = selection.get(7..).context("could not read selection from fzf")?;
+                write!(handle, "{path}").pipe_exit("stdout")?;
+            }
         }
-        Ok(())
+
+        Ok(exit)
     }
 
     fn query_list(&self, stream: &mut Stream, now: Epoch) -> Result<()> {

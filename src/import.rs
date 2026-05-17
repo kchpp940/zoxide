@@ -54,7 +54,7 @@ pub(crate) fn run(importer: &impl Importer, db: &mut Database) -> Result<()> {
 
     for entry in importer.dirs()? {
         match entry {
-            Ok(dir) => db.add_unchecked(dir.path, dir.rank, dir.last_accessed)?,
+            Ok(dir) => db.add_unchecked(dir.path, dir.rank, dir.last_accessed),
             Err(e) => {
                 let location = match &e.path {
                     Some(path) => format!("{}:{}", path.display(), e.line_num),
@@ -66,9 +66,9 @@ pub(crate) fn run(importer: &impl Importer, db: &mut Database) -> Result<()> {
     }
 
     if db.dirty() {
-        db.dedup()?;
+        db.dedup();
         let max_age = config::maxage()?;
-        db.age(max_age)?;
+        db.age(max_age);
     }
 
     Ok(())

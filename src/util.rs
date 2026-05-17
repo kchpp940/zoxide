@@ -11,7 +11,7 @@ use anyhow::anyhow;
 use anyhow::{Context, Result, bail};
 
 use crate::db::{Dir, Epoch};
-use crate::error::SilentExit;
+use crate::error::FzfExit;
 
 pub const SECOND: Epoch = 1;
 pub const MINUTE: Epoch = 60 * SECOND;
@@ -121,31 +121,41 @@ impl Fzf {
 pub struct FzfChild(Child);
 
 impl FzfChild {
-    pub fn write(&mut self, dir: &Dir, now: Epoch) -> Result<Option<String>> {
+    pub fn feed(&mut self, dir: &Dir, now: Epoch) -> Result<bool> {
         let handle = self.0.stdin.as_mut().unwrap();
         match write!(handle, "{}\0", dir.display().with_score(now).with_separator('\t')) {
-            Ok(()) => Ok(None),
-            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => self.wait().map(Some),
+            Ok(()) => Ok(true),
+            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(false),
             Err(e) => Err(e).context("could not write to fzf"),
         }
     }
 
-    pub fn wait(&mut self) -> Result<String> {
-        // Drop stdin to prevent deadlock.
+    pub fn close(&mut self) {
         mem::drop(self.0.stdin.take());
+    }
+
+    pub fn wait(&mut self) -> FzfExit {
+        self.close();
 
         let mut stdout = self.0.stdout.take().unwrap();
         let mut output = String::new();
-        stdout.read_to_string(&mut output).context("failed to read from fzf")?;
+        if stdout.read_to_string(&mut output).is_err() {
+            return FzfExit::Unknown;
+        }
 
-        let status = self.0.wait().context("wait failed on fzf")?;
+        let status = match self.0.wait() {
+            Ok(s) => s,
+            Err(_) => return FzfExit::Unknown,
+        };
+
         match status.code() {
-            Some(0) => Ok(output),
-            Some(1) => bail!("no match found"),
-            Some(2) => bail!("fzf returned an error"),
-            Some(130) => bail!(SilentExit { code: 130 }),
-            Some(128..=254) | None => bail!("fzf was terminated"),
-            _ => bail!("fzf returned an unknown error"),
+            Some(0) => FzfExit::Success(output),
+            Some(1) => FzfExit::NoMatch,
+            Some(2) => FzfExit::Error,
+            Some(130) => FzfExit::Cancel,
+            Some(code @ 129..=254) => FzfExit::Terminated((code - 128) as u8),
+            None => FzfExit::Terminated(0),
+            _ => FzfExit::Unknown,
         }
     }
 }
@@ -377,46 +387,4 @@ pub fn resolve_path(path: impl AsRef<Path>) -> Result<PathBuf> {
 pub fn to_lowercase(s: impl AsRef<str>) -> String {
     let s = s.as_ref();
     if s.is_ascii() { s.to_ascii_lowercase() } else { s.to_lowercase() }
-}
-
-/// Create a backup of a file by appending a timestamp suffix.
-/// Uses millisecond precision and adds a counter if needed to avoid overwriting.
-/// Returns the path to the backup file.
-pub fn backup_file(path: impl AsRef<Path>) -> Result<PathBuf> {
-    let path = path.as_ref();
-    let now = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .context("system clock set to invalid time")?;
-    let timestamp_ms = now.as_secs() * 1000 + u64::from(now.subsec_millis());
-
-    let file_name = path.file_name().context("invalid path: no file name")?;
-    let file_name_str = file_name.to_string_lossy();
-
-    // Try with just timestamp first, then add counter if needed
-    let mut counter = 0u32;
-    loop {
-        let backup_name = if counter == 0 {
-            format!("{}.bak.{}", file_name_str, timestamp_ms)
-        } else {
-            format!("{}.bak.{}.{}", file_name_str, timestamp_ms, counter)
-        };
-        let backup_path = path.with_file_name(backup_name);
-
-        match fs::metadata(&backup_path) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                fs::copy(path, &backup_path)
-                    .with_context(|| format!("could not create backup: {} -> {}", path.display(), backup_path.display()))?;
-                return Ok(backup_path);
-            }
-            Ok(_) => {
-                counter += 1;
-                if counter > 1000 {
-                    bail!("could not create backup: too many existing backup files");
-                }
-            }
-            Err(e) => {
-                return Err(e).with_context(|| format!("could not check backup file: {}", backup_path.display()));
-            }
-        }
-    }
 }
