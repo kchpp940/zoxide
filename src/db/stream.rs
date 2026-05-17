@@ -3,7 +3,7 @@ use std::ops::Range;
 use std::path::Path;
 use std::{fs, path};
 
-use crate::util::{ExcludePattern, NormalizedPath};
+use glob::Pattern;
 
 use crate::db::{Database, Dir, Epoch};
 use crate::util::{self, MONTH};
@@ -21,7 +21,7 @@ impl<'a> Stream<'a> {
         Stream { db, idxs, options }
     }
 
-    pub fn next(&mut self) -> Option<&Dir<'_>> {
+    pub fn next(&mut self) -> Option<&Dir> {
         while let Some(idx) = self.idxs.next() {
             let dir = &self.db.dirs()[idx];
 
@@ -55,7 +55,7 @@ impl<'a> Stream<'a> {
 
     fn filter_by_base_dir(&self, path: &str) -> bool {
         match &self.options.base_dir {
-            Some(base_dir) => util::path_starts_with(Path::new(path), base_dir),
+            Some(base_dir) => Path::new(path).starts_with(base_dir),
             None => true,
         }
     }
@@ -113,8 +113,8 @@ pub struct StreamOptions {
     /// Only directories matching these keywords will be returned.
     keywords: Vec<String>,
 
-    /// Directories that match any of these patterns will be lazily removed.
-    exclude: Vec<ExcludePattern>,
+    /// Directories that match any of these globs will be lazily removed.
+    exclude: Vec<Pattern>,
 
     /// Directories will only be returned if they exist on the filesystem.
     exists: bool,
@@ -128,7 +128,7 @@ pub struct StreamOptions {
 
     /// Only return directories within this parent directory
     /// Does not check if the path exists
-    base_dir: Option<NormalizedPath>,
+    base_dir: Option<String>,
 }
 
 impl StreamOptions {
@@ -153,7 +153,7 @@ impl StreamOptions {
         self
     }
 
-    pub fn with_exclude(mut self, exclude: Vec<ExcludePattern>) -> Self {
+    pub fn with_exclude(mut self, exclude: Vec<Pattern>) -> Self {
         self.exclude = exclude;
         self
     }
@@ -168,7 +168,7 @@ impl StreamOptions {
         self
     }
 
-    pub fn with_base_dir(mut self, base_dir: Option<NormalizedPath>) -> Self {
+    pub fn with_base_dir(mut self, base_dir: Option<String>) -> Self {
         self.base_dir = base_dir;
         self
     }
@@ -203,48 +203,9 @@ mod tests {
     #[case(&["/foo/", "/bar"], "/foo/bar", false)]
     #[case(&["/foo/", "/bar"], "/foo/baz/bar", true)]
     fn query(#[case] keywords: &[&str], #[case] path: &str, #[case] is_match: bool) {
-        let db = &mut Database::new(PathBuf::new(), Vec::new(), |_| Vec::new(), false);
+        let mut db = Database { path: PathBuf::new(), dirs: Vec::new(), dirty: false };
         let options = StreamOptions::new(0).with_keywords(keywords.iter());
-        let stream = Stream::new(db, options);
+        let stream = Stream::new(&mut db, options);
         assert_eq!(is_match, stream.filter_by_keywords(path));
-    }
-
-    #[rstest]
-    #[case("/foo/bar", "/foo", true)]
-    #[case("/foo/bar", "/foo/", true)]
-    #[case("/foo/bar", "/foo/bar", true)]
-    #[case("/foo/bar", "/foo/bar/", true)]
-    #[case("/foo/bar", "/foobar", false)]
-    #[case("/foo/bar", "/bar", false)]
-    #[case("/foo/bar/baz", "/foo/bar", true)]
-    #[case("/foo/bar/baz", "/foo", true)]
-    #[case("/", "/", true)]
-    #[case("/home/user", "/home", true)]
-    #[case("/home/user", "/", true)]
-    fn filter_by_base_dir_unix(
-        #[case] path: &str,
-        #[case] base_dir: &str,
-        #[case] is_match: bool,
-    ) {
-        let db = &mut Database::new(PathBuf::new(), Vec::new(), |_| Vec::new(), false);
-        let options = StreamOptions::new(0).with_base_dir(Some(NormalizedPath::from_path_unchecked(base_dir)));
-        let stream = Stream::new(db, options);
-        assert_eq!(is_match, stream.filter_by_base_dir(path));
-    }
-
-    #[rstest]
-    #[case("C:\\Foo\\Bar", "C:\\Foo", true)]
-    #[case("C:\\Foo\\Bar", "C:\\Foo\\", true)]
-    #[case("C:\\Foo\\Bar", "c:\\foo", true)]
-    #[case("C:\\Foo\\Bar", "C:\\Foo\\Bar", true)]
-    #[case("C:\\Foo\\Bar", "C:\\FooBar", false)]
-    #[case("C:\\Foo\\Bar", "D:\\Foo", false)]
-    #[cfg(windows)]
-    fn filter_by_base_dir_windows(
-        #[case] path: &str,
-        #[case] base_dir: &str,
-        #[case] is_match: bool,
-    ) {
-        assert_eq!(is_match, util::path_starts_with(Path::new(path), Path::new(base_dir)));
     }
 }

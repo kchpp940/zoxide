@@ -379,285 +379,88 @@ pub fn to_lowercase(s: impl AsRef<str>) -> String {
     if s.is_ascii() { s.to_ascii_lowercase() } else { s.to_lowercase() }
 }
 
-/// A path that has been normalized to match the format used in the database.
-/// Can only be created via `normalize_path`, ensuring all paths passing
-/// through this type use the same resolution logic.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct NormalizedPath(PathBuf);
+/// A path string that has been validated for safe storage in the database.
+///
+/// Can only be constructed via [`validate_path`], ensuring all instances
+/// contain valid, absolute paths to existing directories with no control
+/// characters.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ValidatedPath(String);
 
-impl NormalizedPath {
-    pub fn as_path(&self) -> &Path {
+impl ValidatedPath {
+    /// Returns the path as a string slice.
+    #[allow(dead_code)]
+    pub fn as_str(&self) -> &str {
         &self.0
-    }
-
-    pub fn as_os_str(&self) -> &std::ffi::OsStr {
-        self.0.as_os_str()
-    }
-
-    pub fn to_string_lossy(&self) -> std::borrow::Cow<'_, str> {
-        self.0.to_string_lossy()
-    }
-
-    #[cfg(test)]
-    pub fn from_path_unchecked(path: impl Into<PathBuf>) -> Self {
-        NormalizedPath(path.into())
     }
 }
 
-impl std::ops::Deref for NormalizedPath {
-    type Target = Path;
+impl std::ops::Deref for ValidatedPath {
+    type Target = str;
     fn deref(&self) -> &Self::Target {
         &self.0
     }
 }
 
-impl AsRef<Path> for NormalizedPath {
-    fn as_ref(&self) -> &Path {
+impl AsRef<str> for ValidatedPath {
+    fn as_ref(&self) -> &str {
         &self.0
     }
 }
 
-impl From<NormalizedPath> for PathBuf {
-    fn from(val: NormalizedPath) -> Self {
-        val.0
+impl PartialEq<str> for ValidatedPath {
+    fn eq(&self, other: &str) -> bool {
+        self.0 == other
     }
 }
 
-/// Normalize a path for comparison with database entries.
-/// Uses the same resolution logic as when adding paths to the database.
-pub fn normalize_path(path: impl AsRef<Path>, resolve_symlinks: bool) -> Result<NormalizedPath> {
-    let path_buf = if resolve_symlinks {
-        canonicalize(path)?
-    } else {
-        resolve_path(path)?
-    };
-    Ok(NormalizedPath(path_buf))
-}
-
-/// Compare two paths component-by-component, handling platform-specific
-/// case sensitivity and separator differences.
-pub fn path_starts_with(path: &Path, base_dir: &Path) -> bool {
-    let mut path_components = path.components();
-    let mut base_components = base_dir.components();
-
-    loop {
-        match (path_components.next(), base_components.next()) {
-            (_, None) => return true,
-            (None, _) => return false,
-            (Some(pc), Some(bc)) => {
-                if !components_equal(pc, bc) {
-                    return false;
-                }
-            }
-        }
+impl<'a> PartialEq<&'a str> for ValidatedPath {
+    fn eq(&self, other: &&'a str) -> bool {
+        self.0 == *other
     }
 }
 
-fn components_equal(a: Component<'_>, b: Component<'_>) -> bool {
-    match (a, b) {
-        (Component::Prefix(a), Component::Prefix(b)) => {
-            #[cfg(windows)]
-            {
-                a.as_os_str().eq_ignore_ascii_case(b.as_os_str())
-            }
-            #[cfg(not(windows))]
-            {
-                a == b
-            }
-        }
-        (Component::RootDir, Component::RootDir) => true,
-        (Component::CurDir, Component::CurDir) => true,
-        (Component::ParentDir, Component::ParentDir) => true,
-        (Component::Normal(a), Component::Normal(b)) => {
-            #[cfg(windows)]
-            {
-                a.eq_ignore_ascii_case(b)
-            }
-            #[cfg(not(windows))]
-            {
-                a == b
-            }
-        }
-        _ => false,
+impl std::fmt::Display for ValidatedPath {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
     }
 }
 
-/// Check if a path matches a glob pattern, using platform-consistent
-/// case sensitivity. The path should already be normalized.
-pub fn path_matches_pattern(path: &str, pattern: &glob::Pattern) -> bool {
-    pattern.matches(path)
-}
-
-/// An exclude pattern that can be either a literal normalized path
-/// or a glob pattern with a normalized root.
-#[derive(Debug, Clone)]
-pub enum ExcludePattern {
-    /// A literal path that has been normalized.
-    Literal(NormalizedPath),
-    /// A glob pattern with a normalized root path.
-    /// The root is the longest prefix without glob special characters,
-    /// and the suffix is the remaining glob pattern.
-    Glob {
-        root: Option<NormalizedPath>,
-        suffix: glob::Pattern,
-    },
-}
-
-impl ExcludePattern {
-    /// Create an exclude pattern from a path string.
-    /// If the path contains glob special characters, it is split into a
-    /// normalized root prefix and a glob suffix. Otherwise, it is fully
-    /// normalized and treated as a literal path.
-    pub fn from_path_str(path_str: &str, resolve_symlinks: bool) -> Result<Self> {
-        if !contains_glob_special_chars(path_str) {
-            let normalized = normalize_path(path_str, resolve_symlinks)?;
-            return Ok(ExcludePattern::Literal(normalized));
-        }
-
-        let (root_str, suffix_str) = split_glob_root_and_suffix(path_str);
-
-        let root = if root_str.is_empty() {
-            None
-        } else {
-            Some(normalize_path(root_str, resolve_symlinks)?)
-        };
-
-        let suffix = glob::Pattern::new(suffix_str)
-            .with_context(|| format!("invalid glob pattern: {path_str}"))?;
-
-        Ok(ExcludePattern::Glob { root, suffix })
-    }
-
-    /// Create an exclude pattern from a path that should be treated as a literal.
-    /// The path will be normalized before matching.
-    pub fn literal(path: impl AsRef<Path>, resolve_symlinks: bool) -> Result<Self> {
-        let normalized = normalize_path(path, resolve_symlinks)?;
-        Ok(ExcludePattern::Literal(normalized))
-    }
-
-    /// Create an exclude pattern from a glob pattern string.
-    #[allow(dead_code)]
-    pub fn glob(pattern_str: &str, resolve_symlinks: bool) -> Result<Self> {
-        Self::from_path_str(pattern_str, resolve_symlinks)
-    }
-
-    /// Check if the given path matches this exclude pattern.
-    /// The path should be a normalized path from the database.
-    pub fn matches(&self, path: &str) -> bool {
-        match self {
-            ExcludePattern::Literal(literal) => {
-                path_starts_with(Path::new(path), literal.as_path())
-            }
-            ExcludePattern::Glob { root, suffix } => {
-                let remaining: String = match root {
-                    Some(root_path) => {
-                        let path = Path::new(path);
-                        if !path_starts_with(path, root_path.as_path()) {
-                            return false;
-                        }
-                        let root_str = root_path.as_path().to_string_lossy();
-                        let path_str = path.to_string_lossy();
-                        if path_str.len() <= root_str.len() {
-                            return false;
-                        }
-                        let after_root = &path_str[root_str.len()..];
-                        after_root.strip_prefix('/').unwrap_or(after_root).to_string()
-                    }
-                    None => path.to_string(),
-                };
-                path_matches_pattern(&remaining, suffix)
-            }
-        }
+impl serde::Serialize for ValidatedPath {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize(serializer)
     }
 }
 
-/// Check if a string contains glob special characters: *, ?, [, ]
-fn contains_glob_special_chars(s: &str) -> bool {
-    s.chars().any(|c| matches!(c, '*' | '?' | '[' | ']'))
-}
-
-/// Split a glob pattern into a root prefix (without glob special chars)
-/// and a suffix (the remaining glob pattern).
+/// Validates a path string for use in the database.
 ///
-/// For example:
-/// - `/home/user/*/foo` → (`/home/user`, `*/foo`)
-/// - `~/projects/**/target` → (`~/projects`, `**/target`)
-/// - `*.rs` → (``, `*.rs`)
-/// - `/foo/bar` → (`/foo/bar`, ``)
-fn split_glob_root_and_suffix(pattern: &str) -> (&str, &str) {
-    let mut last_separator_idx = 0;
-    let mut split_idx = 0;
-    let mut chars = pattern.char_indices();
-
-    while let Some((idx, c)) = chars.next() {
-        if matches!(c, '*' | '?' | '[' | ']') {
-            split_idx = last_separator_idx;
-            break;
-        }
-        if c == '/' || c == '\\' {
-            last_separator_idx = idx + 1;
-        }
-        split_idx = idx + c.len_utf8();
+/// Checks for:
+/// - Empty paths
+/// - Paths containing control characters (tab, newline, etc.) that would break
+///   fzf's delimiter-based parsing or database output
+/// - Relative paths (must be absolute)
+/// - Non-existent directories
+///
+/// Returns `Ok(ValidatedPath)` if the path is valid, `Err` with a descriptive
+/// message otherwise.
+pub fn validate_path(path: &str) -> Result<ValidatedPath> {
+    if path.is_empty() {
+        bail!("path is empty");
     }
 
-    if split_idx == 0 {
-        ("", pattern)
-    } else if split_idx == pattern.len() {
-        if pattern == "/" || pattern == "\\" {
-            (pattern, "")
-        } else {
-            let root = pattern.strip_suffix('/').unwrap_or(pattern);
-            let root = root.strip_suffix('\\').unwrap_or(root);
-            (root, "")
-        }
-    } else {
-        let root = &pattern[..split_idx];
-        let root = root.strip_suffix('/').unwrap_or(root);
-        let root = root.strip_suffix('\\').unwrap_or(root);
-        let suffix = &pattern[split_idx..];
-        (root, suffix)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use rstest::rstest;
-
-    #[rstest]
-    #[case("/home/user/*/foo", "/home/user", "*/foo")]
-    #[case("/home/user/**/target", "/home/user", "**/target")]
-    #[case("*.rs", "", "*.rs")]
-    #[case("/foo/bar", "/foo/bar", "")]
-    #[case("/foo/bar/", "/foo/bar", "")]
-    #[case("~/projects/*/src", "~/projects", "*/src")]
-    #[case("/a/b/c?/d", "/a/b", "c?/d")]
-    #[case("/a/b/[cd]/e", "/a/b", "[cd]/e")]
-    #[case("C:\\Users\\*\\Documents", "C:\\Users", "*\\Documents")]
-    #[case("/", "/", "")]
-    #[case("/a/b/*", "/a/b", "*")]
-    #[case("/a/b*/c", "/a", "b*/c")]
-    fn test_split_glob_root_and_suffix(
-        #[case] pattern: &str,
-        #[case] expected_root: &str,
-        #[case] expected_suffix: &str,
-    ) {
-        let (root, suffix) = split_glob_root_and_suffix(pattern);
-        assert_eq!(root, expected_root);
-        assert_eq!(suffix, expected_suffix);
+    if path.chars().any(|c| c.is_control()) {
+        bail!("path contains control characters");
     }
 
-    #[rstest]
-    #[case("/home/user/*/foo", true)]
-    #[case("*.rs", true)]
-    #[case("/home/user/foo", false)]
-    #[case("/a/b/c?/d", true)]
-    #[case("/a/b/[cd]/e", true)]
-    #[case("/foo/bar", false)]
-    fn test_contains_glob_special_chars(
-        #[case] s: &str,
-        #[case] expected: bool,
-    ) {
-        assert_eq!(contains_glob_special_chars(s), expected);
+    let path_buf = Path::new(path);
+    if !path_buf.is_absolute() {
+        bail!("path is not absolute");
+    }
+
+    match fs::metadata(path_buf) {
+        Ok(metadata) if metadata.is_dir() => Ok(ValidatedPath(path.to_string())),
+        Ok(_) => bail!("path is not a directory"),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => bail!("directory does not exist"),
+        Err(e) => Err(e).with_context(|| format!("could not access path: {}", path_buf.display())),
     }
 }

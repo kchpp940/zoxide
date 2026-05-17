@@ -1,19 +1,17 @@
-use std::borrow::Cow;
 use std::fmt::{self, Display, Formatter};
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-use crate::util::{DAY, HOUR, WEEK};
+use crate::util::{DAY, HOUR, WEEK, ValidatedPath};
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct Dir<'a> {
-    #[serde(borrow)]
-    pub path: Cow<'a, str>,
+#[derive(Clone, Debug, Serialize)]
+pub struct Dir {
+    pub path: ValidatedPath,
     pub rank: Rank,
     pub last_accessed: Epoch,
 }
 
-impl Dir<'_> {
+impl Dir {
     pub fn display(&self) -> DirDisplay<'_> {
         DirDisplay::new(self)
     }
@@ -34,7 +32,7 @@ impl Dir<'_> {
 }
 
 pub struct DirDisplay<'a> {
-    dir: &'a Dir<'a>,
+    dir: &'a Dir,
     now: Option<Epoch>,
     separator: char,
 }

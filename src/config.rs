@@ -3,9 +3,9 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, ensure};
+use glob::Pattern;
 
 use crate::db::Rank;
-use crate::util::ExcludePattern;
 
 pub fn data_dir() -> Result<PathBuf> {
     let dir = match env::var_os("_ZO_DATA_DIR") {
@@ -23,19 +23,20 @@ pub fn echo() -> bool {
     env::var_os("_ZO_ECHO").is_some_and(|var| var == "1")
 }
 
-pub fn exclude_dirs(resolve_symlinks: bool) -> Result<Vec<ExcludePattern>> {
+pub fn exclude_dirs() -> Result<Vec<Pattern>> {
     match env::var_os("_ZO_EXCLUDE_DIRS") {
         Some(paths) => env::split_paths(&paths)
             .map(|path| {
-                let path_str = path.to_str().context("invalid unicode in _ZO_EXCLUDE_DIRS")?;
-                ExcludePattern::from_path_str(path_str, resolve_symlinks)
+                let pattern = path.to_str().context("invalid unicode in _ZO_EXCLUDE_DIRS")?;
+                Pattern::new(pattern)
+                    .with_context(|| format!("invalid glob in _ZO_EXCLUDE_DIRS: {pattern}"))
             })
             .collect(),
         None => {
             let pattern = (|| {
                 let home = dirs::home_dir()?;
-                let home_str = home.to_str()?;
-                ExcludePattern::literal(home_str, resolve_symlinks).ok()
+                let home = Pattern::escape(home.to_str()?);
+                Pattern::new(&home).ok()
             })();
             Ok(pattern.into_iter().collect())
         }
