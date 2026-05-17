@@ -1,6 +1,6 @@
 use std::io::{self, Write};
 
-use anyhow::{anyhow, Result};
+use anyhow::Result;
 
 use crate::cmd::{Edit, EditCommand, Run};
 use crate::db::Database;
@@ -15,19 +15,11 @@ impl Run for Edit {
         match &self.cmd {
             Some(cmd) => {
                 match cmd {
-                    EditCommand::Decrement { path } => {
-                        let validated_path = util::validate_path(path)
-                            .map_err(|e| anyhow!("{e}: {path}"))?;
-                        db.add(validated_path, -1.0, now);
-                    }
+                    EditCommand::Decrement { path } => db.add(path, -1.0, now),
                     EditCommand::Delete { path } => {
                         db.remove(path);
                     }
-                    EditCommand::Increment { path } => {
-                        let validated_path = util::validate_path(path)
-                            .map_err(|e| anyhow!("{e}: {path}"))?;
-                        db.add(validated_path, 1.0, now);
-                    }
+                    EditCommand::Increment { path } => db.add(path, 1.0, now),
                     EditCommand::Reload => {}
                 }
                 db.save()?;

@@ -26,7 +26,7 @@ pub(crate) trait Importer {
     /// The outer `Result` reports failure to fetch the input (e.g. missing
     /// file, subprocess errored). The per-item `Result` reports a malformed
     /// row, which doesn't necessarily abort the whole import.
-    fn dirs(&self) -> Result<impl Iterator<Item = Result<Dir, ImportError>>>;
+    fn dirs(&self) -> Result<impl Iterator<Item = Result<Dir<'static>, ImportError>>>;
 }
 
 /// A single record that failed to import.
@@ -52,22 +52,15 @@ pub(crate) fn run(importer: &impl Importer, db: &mut Database) -> Result<()> {
     let stderr = io::stderr();
     let mut stderr = stderr.lock();
 
-    let mut imported = 0usize;
-    let mut skipped = 0usize;
-
     for entry in importer.dirs()? {
         match entry {
-            Ok(dir) => {
-                db.add_unchecked(dir.path, dir.rank, dir.last_accessed);
-                imported += 1;
-            }
+            Ok(dir) => db.add_unchecked(dir.path, dir.rank, dir.last_accessed),
             Err(e) => {
                 let location = match &e.path {
                     Some(path) => format!("{}:{}", path.display(), e.line_num),
                     None => format!("line {}", e.line_num),
                 };
                 _ = writeln!(stderr, "{location}: {:#}", e.source);
-                skipped += 1;
             }
         }
     }
@@ -76,12 +69,6 @@ pub(crate) fn run(importer: &impl Importer, db: &mut Database) -> Result<()> {
         db.dedup();
         let max_age = config::maxage()?;
         db.age(max_age);
-    }
-
-    if skipped > 0 {
-        _ = writeln!(stderr, "imported {imported} entries, skipped {skipped} invalid entries");
-    } else {
-        _ = writeln!(stderr, "imported {imported} entries");
     }
 
     Ok(())

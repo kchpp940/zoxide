@@ -7,6 +7,7 @@
 # Utility functions for zoxide.
 #
 
+
 # pwd based on the value of _ZO_RESOLVE_SYMLINKS.
 function __zoxide_pwd() {
 {%- decl pwd -%}
@@ -31,6 +32,7 @@ function __zoxide_cd() {
 {{ section }}
 # Hook configuration for zoxide.
 #
+
 
 # Hook to add new entries to the database.
 function __zoxide_hook() {
@@ -83,6 +85,7 @@ function __zoxide_doctor() {
 # When using zoxide with --no-cmd, alias these internal functions as desired.
 #
 
+
 # Jump to a directory using only keywords.
 function __zoxide_z() {
     __zoxide_doctor
@@ -110,16 +113,11 @@ function __zoxide_zi() {
 # Commands for zoxide. Disable these using --no-cmd.
 #
 
+
 {%- match cmd %}
 {%- when Some with (cmd) %}
 
-function {{ cmd }}() {
-    __zoxide_z "$@"
-}
-
-function {{ cmd }}i() {
-    __zoxide_zi "$@"
-}
+{{ cmd.alias_defs }}
 
 {%- when None %}
 
@@ -162,18 +160,18 @@ if [[ -o zle ]]; then
     function __zoxide_z_complete_helper() {
         if [[ -n "${__zoxide_result}" ]]; then
             # shellcheck disable=SC2034,SC2296
-            BUFFER="{{ cmd.unwrap_or("cd") }} ${(q-)__zoxide_result}"
+            BUFFER="{% if let Some(c) = cmd %}{{ c.name }}{% else %}cd{% endif %} ${(q-)__zoxide_result}"
             __zoxide_result=''
             \builtin zle reset-prompt
             \builtin zle accept-line
         else
             \builtin zle reset-prompt
-        fi
+        end
     }
     \builtin zle -N __zoxide_z_complete_helper
 {%- if let Some(cmd) = cmd %}
 
-    [[ "${+functions[compdef]}" -ne 0 ]] && \compdef __zoxide_z_complete {{ cmd }}
+    {{ cmd.completions }}
 {%- endif %}
 fi
 

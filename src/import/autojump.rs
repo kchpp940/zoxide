@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
@@ -7,13 +8,12 @@ use anyhow::{Context, Result, anyhow};
 
 use crate::db::Dir;
 use crate::import::{ImportError, Importer};
-use crate::util;
 
 #[derive(clap::Args, Clone, Debug)]
 pub(crate) struct Autojump {}
 
 impl Importer for Autojump {
-    fn dirs(&self) -> Result<impl Iterator<Item = Result<Dir, ImportError>>> {
+    fn dirs(&self) -> Result<impl Iterator<Item = Result<Dir<'static>, ImportError>>> {
         let path = data_path()?;
         let file = File::open(&path).with_context(|| format!("could not read {path:?}"))?;
         let reader = BufReader::new(file);
@@ -37,7 +37,7 @@ impl<R: BufRead> Iter<R> {
         ImportError { path: Some(self.path.clone()), line_num: self.line_num, source }
     }
 
-    fn parse_line(&self, line: &[u8]) -> Result<Dir, ImportError> {
+    fn parse_line(&self, line: &[u8]) -> Result<Dir<'static>, ImportError> {
         let line =
             str::from_utf8(line).map_err(|e| self.err(anyhow!(e).context("invalid utf-8")))?;
 
@@ -47,20 +47,17 @@ impl<R: BufRead> Iter<R> {
             .parse::<f64>()
             .map_err(|e| self.err(anyhow!(e).context(format!("invalid rank: {rank}"))))?;
 
-        let validated_path = util::validate_path(path)
-            .map_err(|e| self.err(e.context(format!("invalid path: {path}"))))?;
-
         // Normalize the rank using a sigmoid function. Don't import actual ranks from
         // autojump, since its scoring algorithm is very different and might
         // take a while to normalize.
         let rank = sigmoid(rank);
 
-        Ok(Dir { path: validated_path, rank, last_accessed: 0 })
+        Ok(Dir { path: Cow::Owned(path.to_string()), rank, last_accessed: 0 })
     }
 }
 
 impl<R: BufRead> Iterator for Iter<R> {
-    type Item = Result<Dir, ImportError>;
+    type Item = Result<Dir<'static>, ImportError>;
 
     fn next(&mut self) -> Option<Self::Item> {
         loop {
