@@ -10,7 +10,8 @@ use crate::util::{self, Fzf, FzfChild};
 
 impl Run for Query {
     fn run(&self) -> Result<()> {
-        let mut db = crate::db::Database::open()?;
+        let (mut db, status) = crate::db::Database::open()?;
+        status.print_warning();
         self.query(&mut db).and(db.save())
     }
 }

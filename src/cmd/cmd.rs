@@ -151,7 +151,7 @@ pub enum InitHook {
     Pwd,
 }
 
-#[derive(ValueEnum, Clone, Copy, Debug)]
+#[derive(ValueEnum, Clone, Debug)]
 pub enum InitShell {
     Bash,
     Elvish,

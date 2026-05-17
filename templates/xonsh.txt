@@ -18,7 +18,6 @@ import xonsh.environ  # type: ignore # pylint: disable=import-error
 #
 
 
-
 def __zoxide_bin() -> str:
     """Finds and returns the location of the zoxide binary."""
     zoxide = typing.cast(str, xonsh.environ.locate_binary("zoxide"))
@@ -86,7 +85,6 @@ def __zoxide_errhandler(
 # Hook configuration for zoxide.
 #
 
-
 {% if hook == InitHook::None -%}
 {{ not_configured }}
 
@@ -112,7 +110,6 @@ if "__zoxide_hook" not in globals():
 {{ section }}
 # When using zoxide with --no-cmd, alias these internal functions as desired.
 #
-
 
 
 @__zoxide_errhandler
@@ -162,11 +159,11 @@ def __zoxide_zi(args: list[str]) -> None:
 # Commands for zoxide. Disable these using --no-cmd.
 #
 
-
 {%- match cmd %}
 {%- when Some with (cmd) %}
 
-{{ cmd.alias_defs }}
+builtins.aliases["{{cmd}}"] = __zoxide_z  # type: ignore  # pylint:disable=no-member
+builtins.aliases["{{cmd}}i"] = __zoxide_zi  # type: ignore  # pylint:disable=no-member
 
 {%- when None %}
 

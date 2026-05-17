@@ -7,7 +7,6 @@
 # Hook configuration for zoxide.
 #
 
-
 {% if hook == InitHook::None -%}
 {{ not_configured }}
 
@@ -56,7 +55,6 @@ export-env {
 # When using zoxide with --no-cmd, alias these internal functions as desired.
 #
 
-
 # Jump to a directory using only keywords.
 def --env --wrapped __zoxide_z [...rest: string] {
   let path = match $rest {
@@ -85,11 +83,11 @@ def --env --wrapped __zoxide_zi [...rest:string] {
 # Commands for zoxide. Disable these using --no-cmd.
 #
 
-
 {%- match cmd %}
 {%- when Some with (cmd) %}
 
-{{ cmd.alias_defs }}
+alias {{cmd}} = __zoxide_z
+alias {{cmd}}i = __zoxide_zi
 
 {%- when None %}
 

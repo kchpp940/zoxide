@@ -5,7 +5,6 @@
 # Utility functions for zoxide.
 #
 
-
 # pwd based on the value of _ZO_RESOLVE_SYMLINKS.
 function __zoxide_pwd
 {%- decl pwd -%}
@@ -53,7 +52,6 @@ end
 # Hook configuration for zoxide.
 #
 
-
 {% if hook == InitHook::None -%}
 {{ not_configured }}
 
@@ -73,7 +71,6 @@ end
 {{ section }}
 # When using zoxide with --no-cmd, alias these internal functions as desired.
 #
-
 
 # Jump to a directory using only keywords.
 function __zoxide_z
@@ -120,11 +117,16 @@ end
 # Commands for zoxide. Disable these using --no-cmd.
 #
 
-
 {%- match cmd %}
 {%- when Some with (cmd) %}
 
-{{ cmd.alias_defs }}
+abbr --erase {{cmd}} &>/dev/null
+complete --erase --command {{cmd}}
+alias {{cmd}}=__zoxide_z
+
+abbr --erase {{cmd}}i &>/dev/null
+complete --erase --command {{cmd}}i
+alias {{cmd}}i=__zoxide_zi
 
 {%- when None %}
 

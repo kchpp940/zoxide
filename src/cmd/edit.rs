@@ -10,16 +10,19 @@ use crate::util::{self, Fzf, FzfChild};
 impl Run for Edit {
     fn run(&self) -> Result<()> {
         let now = util::current_time()?;
-        let db = &mut Database::open()?;
+        let (mut db, status) = Database::open()?;
+        status.print_warning();
+
+        let db = &mut db;
 
         match &self.cmd {
             Some(cmd) => {
                 match cmd {
-                    EditCommand::Decrement { path } => db.add(path, -1.0, now),
+                    EditCommand::Decrement { path } => db.add(path, -1.0, now)?,
                     EditCommand::Delete { path } => {
-                        db.remove(path);
+                        db.remove(path)?;
                     }
-                    EditCommand::Increment { path } => db.add(path, 1.0, now),
+                    EditCommand::Increment { path } => db.add(path, 1.0, now)?,
                     EditCommand::Reload => {}
                 }
                 db.save()?;

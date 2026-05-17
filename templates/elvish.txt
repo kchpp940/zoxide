@@ -8,7 +8,6 @@ use path
 # Utility functions for zoxide.
 #
 
-
 # cd + custom logic based on the value of _ZO_ECHO.
 fn __zoxide_cd {|path|
     builtin:cd $path
@@ -20,7 +19,6 @@ fn __zoxide_cd {|path|
 {{ section }}
 # Hook configuration for zoxide.
 #
-
 
 # Initialize hook to track previous directory.
 var oldpwd = $builtin:pwd
@@ -45,7 +43,6 @@ if (builtin:not (builtin:eq $E:__zoxide_shlvl $E:SHLVL)) {
 {{ section }}
 # When using zoxide with --no-cmd, alias these internal functions as desired.
 #
-
 
 # Jump to a directory using only keywords.
 fn __zoxide_z {|@rest|
@@ -83,11 +80,11 @@ edit:add-var __zoxide_zi~ $__zoxide_zi~
 # Commands for zoxide. Disable these using --no-cmd.
 #
 
-
 {%- match cmd %}
 {%- when Some with (cmd) %}
 
-{{ cmd.alias_defs }}
+edit:add-var {{cmd}}~ $__zoxide_z~
+edit:add-var {{cmd}}i~ $__zoxide_zi~
 
 # Load completions.
 {#-
@@ -106,7 +103,7 @@ fn __zoxide_z_complete {|@rest|
             }
         }
 }
-{{ cmd.completions }}
+set edit:completion:arg-completer[{{cmd}}] = $__zoxide_z_complete~
 
 {%- when None %}
 

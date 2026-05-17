@@ -6,7 +6,9 @@ use crate::import;
 
 impl Run for Import {
     fn run(&self) -> Result<()> {
-        let mut db = Database::open()?;
+        let (mut db, status) = Database::open()?;
+        status.print_warning();
+
         if !self.merge && !db.dirs().is_empty() {
             bail!("current database is not empty, specify --merge to continue anyway");
         }

@@ -378,3 +378,45 @@ pub fn to_lowercase(s: impl AsRef<str>) -> String {
     let s = s.as_ref();
     if s.is_ascii() { s.to_ascii_lowercase() } else { s.to_lowercase() }
 }
+
+/// Create a backup of a file by appending a timestamp suffix.
+/// Uses millisecond precision and adds a counter if needed to avoid overwriting.
+/// Returns the path to the backup file.
+pub fn backup_file(path: impl AsRef<Path>) -> Result<PathBuf> {
+    let path = path.as_ref();
+    let now = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .context("system clock set to invalid time")?;
+    let timestamp_ms = now.as_secs() * 1000 + u64::from(now.subsec_millis());
+
+    let file_name = path.file_name().context("invalid path: no file name")?;
+    let file_name_str = file_name.to_string_lossy();
+
+    // Try with just timestamp first, then add counter if needed
+    let mut counter = 0u32;
+    loop {
+        let backup_name = if counter == 0 {
+            format!("{}.bak.{}", file_name_str, timestamp_ms)
+        } else {
+            format!("{}.bak.{}.{}", file_name_str, timestamp_ms, counter)
+        };
+        let backup_path = path.with_file_name(backup_name);
+
+        match fs::metadata(&backup_path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                fs::copy(path, &backup_path)
+                    .with_context(|| format!("could not create backup: {} -> {}", path.display(), backup_path.display()))?;
+                return Ok(backup_path);
+            }
+            Ok(_) => {
+                counter += 1;
+                if counter > 1000 {
+                    bail!("could not create backup: too many existing backup files");
+                }
+            }
+            Err(e) => {
+                return Err(e).with_context(|| format!("could not check backup file: {}", backup_path.display()));
+            }
+        }
+    }
+}

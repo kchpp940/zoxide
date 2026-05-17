@@ -16,7 +16,8 @@ impl Run for Add {
         let max_age = config::maxage()?;
         let now = util::current_time()?;
 
-        let mut db = Database::open()?;
+        let (mut db, status) = Database::open()?;
+        status.print_warning();
 
         for path in &self.paths {
             let path =
@@ -35,11 +36,11 @@ impl Run for Add {
             }
 
             let by = self.score.unwrap_or(1.0);
-            db.add_update(path, by, now);
+            db.add_update(path, by, now)?;
         }
 
         if db.dirty() {
-            db.age(max_age);
+            db.age(max_age)?;
         }
         db.save()
     }

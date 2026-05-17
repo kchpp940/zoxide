@@ -31,7 +31,6 @@ alias precmd ';__zoxide_hook'
 # When using zoxide with --no-cmd, alias these internal functions as desired.
 #
 
-
 # Jump to a directory using only keywords.
 alias __zoxide_z 'set __zoxide_args = (\!*)\
 if ("$#__zoxide_args" == 0) then\
@@ -56,11 +55,11 @@ set __zoxide_result = "`zoxide query --exclude '"'"'$__zoxide_pwd'"'"' --interac
 # Commands for zoxide. Disable these using --no-cmd.
 #
 
-
 {%- match cmd %}
 {%- when Some with (cmd) %}
 
-{{ cmd.alias_defs }}
+alias {{cmd}} __zoxide_z
+alias {{cmd}}i __zoxide_zi
 
 {%- when None %}
 

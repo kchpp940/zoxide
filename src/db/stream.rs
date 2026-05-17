@@ -34,14 +34,18 @@ impl<'a> Stream<'a> {
             }
 
             if !self.filter_by_exclude(&dir.path) {
-                self.db.swap_remove(idx);
+                // In read-only mode, dirs should be empty so this won't be reached.
+                // If it somehow is, ignore the error and continue.
+                let _ = self.db.swap_remove(idx);
                 continue;
             }
 
             // Exists queries are slow, this should always be checked last.
             if !self.filter_by_exists(&dir.path) {
                 if dir.last_accessed < self.options.ttl {
-                    self.db.swap_remove(idx);
+                    // In read-only mode, dirs should be empty so this won't be reached.
+                    // If it somehow is, ignore the error and continue.
+                    let _ = self.db.swap_remove(idx);
                 }
                 continue;
             }
@@ -203,7 +207,7 @@ mod tests {
     #[case(&["/foo/", "/bar"], "/foo/bar", false)]
     #[case(&["/foo/", "/bar"], "/foo/baz/bar", true)]
     fn query(#[case] keywords: &[&str], #[case] path: &str, #[case] is_match: bool) {
-        let db = &mut Database::new(PathBuf::new(), Vec::new(), |_| Vec::new(), false);
+        let db = &mut Database::new(PathBuf::new(), Vec::new(), |_| Vec::new(), false, false);
         let options = StreamOptions::new(0).with_keywords(keywords.iter());
         let stream = Stream::new(db, options);
         assert_eq!(is_match, stream.filter_by_keywords(path));
